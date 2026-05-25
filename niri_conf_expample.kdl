@@ -1,0 +1,13 @@
+window-rule {
+    match app-id="wallpaper-switcher"
+    draw-border-with-background false
+    open-floating true
+    border { width 0; }
+    focus-ring { width 0; }
+    background-effect {
+        blur true
+    }
+}
+binds {
+    Alt+W hotkey-overlay-title="Open wallpaper switcher" {spawn "python" "/home/user/.config/niri/scripts/ws.py";}
+}
