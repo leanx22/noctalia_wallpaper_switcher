@@ -24,13 +24,19 @@ def resolve_wallpaper_dir() -> str:
     return str(Path.home() / "Imágenes" / "wallpapers")
 
 def get_wallpapers(directory: str) -> list[str]:
-    base = Path(directory)
-    if not base.exists():
+    if not os.path.exists(directory):
         return []
-    return sorted(
-        str(f) for f in base.iterdir()
-        if f.is_file() and f.suffix.lower() in SUPPORTED_FORMATS
-    )
+    
+    wallpapers = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_file() and os.path.splitext(entry.name)[1].lower() in SUPPORTED_FORMATS:
+                    wallpapers.append(entry.path)
+    except Exception as e:
+        print(f"[ERROR] Error al escanear directorio {directory}: {e}")
+        
+    return sorted(wallpapers)
 
 def apply_wallpaper(path: str):
     cmd_template = config.get("system", "apply_command")

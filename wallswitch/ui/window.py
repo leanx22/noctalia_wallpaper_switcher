@@ -2,10 +2,21 @@ import sys
 import shutil
 from pathlib import Path
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QApplication
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtGui import QPainter, QPainterPath, QColor, QRadialGradient, QBrush, QPen, QGuiApplication, QKeyEvent
 
 from wallswitch.config import config
+
+def get_ram_usage() -> str:
+    try:
+        with open('/proc/self/status') as f:
+            for line in f:
+                if line.startswith('VmRSS:'):
+                    kb = int(line.split()[1])
+                    return f"{kb / 1024:.1f} MB"
+    except Exception:
+        pass
+    return "N/A"
 from wallswitch.core.state import AppState
 from wallswitch.core.loader import ThumbnailLoader
 from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir
@@ -22,6 +33,10 @@ class WallpaperSwitcher(QWidget):
         self._build_ui()
         self._center()
         self._start_loader()
+
+        self.stats_timer = QTimer(self)
+        self.stats_timer.timeout.connect(self._update_stats)
+        self.stats_timer.start(1000)
 
     def _setup_window(self):
         QGuiApplication.setDesktopFileName("wallpaper-switcher")
@@ -80,6 +95,15 @@ class WallpaperSwitcher(QWidget):
         hdr.addWidget(ico)
         hdr.addWidget(ttl)
         hdr.addStretch()
+
+        self.lbl_stats = QLabel("󰘚 -- MB  ·   -- en caché")
+        self.lbl_stats.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_stats.setMinimumWidth(220)
+        c_title = QColor(*config.get("appearance", "text_title_color"))
+        self.lbl_stats.setStyleSheet(f"color: rgba({c_title.red()}, {c_title.green()}, {c_title.blue()}, {c_title.alpha()}); font-size: {config.get('appearance', 'size_header_title')}px; font-weight: 700; font-family: '{primary_font}'; background: transparent;")
+        hdr.addWidget(self.lbl_stats, 1)
+
+        hdr.addStretch()
         hdr.addWidget(self.lbl_count)
         self.root.addLayout(hdr)
 
@@ -108,12 +132,33 @@ class WallpaperSwitcher(QWidget):
         self.state.current_index = actual_idx
         if self.state.wallpapers:
             self.lbl_count.setText(f"{actual_idx + 1} / {self.state.total_wallpapers}")
+            if self._loader:
+                self._loader.set_center_index(actual_idx)
+                
+                # Memory Eviction (mantiene la RAM estable en grandes volúmenes)
+                n = self.state.total_wallpapers
+                for i in range(n):
+                    # Distancia circular
+                    dist = min((i - actual_idx) % n, (actual_idx - i) % n)
+                    if dist > 25: # Si está muy lejos del foco
+                        if self.carousel.items[i]["pixmap"] is not None:
+                            self.carousel.items[i]["pixmap"] = None
+                            self.carousel.items[i]["color"] = QColor(*config.get("appearance", "card_border_color"))
+                            self._loader.loaded_indices.discard(i)
+                            
+        self._update_stats()
 
     def _start_loader(self):
         if not self.state.wallpapers: return
         self._loader = ThumbnailLoader(self.state.wallpapers)
         self._loader.loaded.connect(self._on_loaded)
         self._loader.start()
+        self._loader.set_center_index(self.state.current_index)
+
+    def _update_stats(self):
+        ram = get_ram_usage()
+        loaded = len(self._loader.loaded_indices) if self._loader else 0
+        self.lbl_stats.setText(f"󰘚 {ram}  ·   {loaded} en caché")
 
     def _on_loaded(self, idx: int, pix, color: QColor):
         if 0 <= idx < len(self.carousel.items):
