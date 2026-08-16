@@ -1,13 +1,12 @@
 from PyQt6.QtWidgets import QWidget
+from wallswitch.ui.layouts.base import BaseLayout
 from PyQt6.QtCore import pyqtSignal, QPropertyAnimation, QEasingCurve, pyqtProperty, QRectF, Qt
 from PyQt6.QtGui import QPainter, QPainterPath, QColor, QPen, QBrush, QLinearGradient, QFont, QFontMetrics
 from wallswitch.config import config
 
-class InfiniteCarousel(QWidget):
-    idx_changed = pyqtSignal(int)
-
+class CarouselLayout(BaseLayout):
     def __init__(self, items):
-        super().__init__()
+        super().__init__(items)
         self.items = items
         self.target_idx = 0
         self._visual_idx = 0.0
@@ -32,7 +31,10 @@ class InfiniteCarousel(QWidget):
         self.primary_font = font_families[0] if font_families else "monospace"
         self.fallback_font = font_families[1] if len(font_families) > 1 else None
 
-        self.setFixedHeight(self.thumb_h + self.label_h + 50)
+        visible_thumbs = config.get("appearance", "visible_thumbs")
+        n_vis = min(visible_thumbs, max(1, len(items)))
+        carousel_w = n_vis * (self.thumb_w + self.thumb_spacing) - self.thumb_spacing
+        self.setFixedSize(int(carousel_w), int(self.thumb_h + self.label_h + 50))
 
     @pyqtProperty(float)
     def visual_idx(self): return self._visual_idx
@@ -41,6 +43,26 @@ class InfiniteCarousel(QWidget):
     def visual_idx(self, val):
         self._visual_idx = val
         self.update()
+
+
+    def handle_key(self, event) -> bool:
+        k = event.key()
+        mods = event.modifiers()
+        
+        if k == Qt.Key.Key_Tab:
+            if mods & Qt.KeyboardModifier.ShiftModifier:
+                self.target_idx -= 1
+            else:
+                self.target_idx += 1
+        elif k == Qt.Key.Key_Right:
+            self.target_idx += 1
+        elif k == Qt.Key.Key_Left:
+            self.target_idx -= 1
+        else:
+            return False
+            
+        self._animate_to()
+        return True
 
     def go_next(self):
         self.target_idx += 1

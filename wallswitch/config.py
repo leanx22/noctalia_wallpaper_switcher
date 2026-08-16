@@ -1,32 +1,77 @@
 import os
 import sys
+import json
 from pathlib import Path
 import tomllib
 
-DEFAULT_TOML = """[appearance]
+def hex_to_rgb(hex_str, default=(255, 255, 255)):
+    if not hex_str or not hex_str.startswith("#"): return default
+    hex_str = hex_str.lstrip("#")
+    try:
+        return tuple(int(hex_str[i:i+2], 16) for i in (0, 2, 4))
+    except:
+        return default
+
+def get_default_toml():
+    noctalia_colors_path = Path.home() / ".config" / "noctalia" / "colors.json"
+    colors = {
+        "mSurface": "#11111b",
+        "mOnSurface": "#cdd6f4",
+        "mSurfaceVariant": "#1e1e2e",
+        "mOnSurfaceVariant": "#a6adc8",
+        "mOutline": "#45475a"
+    }
+    
+    if noctalia_colors_path.exists():
+        try:
+            with open(noctalia_colors_path, "r") as f:
+                c = json.load(f)
+                colors.update(c)
+        except:
+            pass
+
+    surf = hex_to_rgb(colors["mSurface"])
+    on_surf = hex_to_rgb(colors["mOnSurface"])
+    surf_var = hex_to_rgb(colors["mSurfaceVariant"])
+    on_surf_var = hex_to_rgb(colors["mOnSurfaceVariant"])
+    outline = hex_to_rgb(colors["mOutline"])
+
+    return f"""[appearance]
 # Window
-window_bg_color = [255, 255, 255, 45]
-window_border_color = [255, 255, 255, 255]
-window_border_width = 4.5
-win_radius = 16
+window_bg_color = [{surf[0]}, {surf[1]}, {surf[2]}, 220]
+window_border_color = [{outline[0]}, {outline[1]}, {outline[2]}, 150]
+window_border_width = 1.5
+win_radius = 24
 padding = 26
 
 # Text colors
-text_title_color = [30, 30, 30, 240]
-text_count_color = [60, 60, 60, 220]
-text_hint_color = [50, 50, 50, 180]
-text_names_color = [20, 20, 20, 240]
+text_title_color = [{on_surf[0]}, {on_surf[1]}, {on_surf[2]}, 255]
+text_count_color = [{on_surf_var[0]}, {on_surf_var[1]}, {on_surf_var[2]}, 255]
+text_hint_color = [{on_surf_var[0]}, {on_surf_var[1]}, {on_surf_var[2]}, 180]
+text_names_color = [{on_surf[0]}, {on_surf[1]}, {on_surf[2]}, 255]
 
 # Cards
-card_bg_color = [240, 240, 240, 100]
-card_border_color = [255, 255, 255, 100]
+card_bg_color = [{surf_var[0]}, {surf_var[1]}, {surf_var[2]}, 150]
+card_border_color = [{outline[0]}, {outline[1]}, {outline[2]}, 100]
+
+# Available layouts: carousel, grid, coverflow, sidebar
+layout = "grid"
+show_title = true
+show_controls = true
+show_stats = true
+show_index = true
+bg_opacity_row1 = 0.5
+bg_opacity_row2 = 0.5
+border_color_type = "secondary"
+cache_thumb_w = 400
+cache_thumb_h = 225
 thumb_w = 272
 thumb_h = 153
-thumb_radius = 12
+thumb_radius = 16
 thumb_spacing = 16
 visible_thumbs = 5
 label_h = 28
-spacing_header_carousel = 10
+spacing_header_carousel = 15
 
 # Fonts
 font_family = "Cascadia Code NF, CaskaydiaCove Nerd Font, monospace"
@@ -40,8 +85,8 @@ size_card_label = 9
 [system]
 # Directory to scan for wallpapers. If empty, tries to find noctalia settings or defaults to ~/Imágenes/wallpapers
 wallpaper_dir_override = "/home/lean/Imágenes/Wallpapers"
-# Command to execute when a wallpaper is selected. Use {path} as placeholder.
-apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{path}", "all"]
+# Command to execute when a wallpaper is selected. Use {{path}} as placeholder.
+apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{{path}}", "all"]
 """
 
 class Config:
@@ -56,15 +101,16 @@ class Config:
         self._load_or_create()
 
     def _load_or_create(self):
+        default_toml_str = get_default_toml()
         if not self.config_file.exists():
             try:
                 self.config_dir.mkdir(parents=True, exist_ok=True)
                 with open(self.config_file, "w", encoding="utf-8") as f:
-                    f.write(DEFAULT_TOML)
+                    f.write(default_toml_str)
             except Exception as e:
                 print(f"[WARN] No se pudo crear config.toml: {e}", file=sys.stderr)
         
-        self.data = tomllib.loads(DEFAULT_TOML)
+        self.data = tomllib.loads(default_toml_str)
         
         if self.config_file.exists():
             try:

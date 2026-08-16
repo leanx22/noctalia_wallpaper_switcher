@@ -30,8 +30,8 @@ class ThumbnailLoader(QThread):
             except Exception:
                 pass
 
-        thumb_w = config.get("appearance", "thumb_w")
-        thumb_h = config.get("appearance", "thumb_h")
+        thumb_w = config.get("appearance", "cache_thumb_w") or 400
+        thumb_h = config.get("appearance", "cache_thumb_h") or 225
 
         while not self.is_cancelled:
             try:
