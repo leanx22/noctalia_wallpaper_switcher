@@ -17,6 +17,10 @@ class SidebarLayout(BaseLayout):
         self.anim.setEasingCurve(QEasingCurve.Type.OutExpo)
         self.anim.setDuration(300)
 
+    def set_initial_index(self, index: int):
+        self.target_idx = index
+        self._offset = float(index)
+
     @pyqtProperty(float)
     def offset(self):
         return self._offset
@@ -28,6 +32,8 @@ class SidebarLayout(BaseLayout):
 
     def handle_key(self, event) -> bool:
         k = event.key()
+        mods = event.modifiers()
+        
         if k == Qt.Key.Key_Down:
             self.target_idx += 1
         elif k == Qt.Key.Key_Up:
@@ -36,10 +42,15 @@ class SidebarLayout(BaseLayout):
             return False
             
         self.idx_changed.emit(self.get_real_idx())
+        
         self.anim.stop()
         self.anim.setStartValue(self._offset)
         self.anim.setEndValue(float(self.target_idx))
         self.anim.start()
+        return True
+
+    @property
+    def prefers_vertical_ui(self) -> bool:
         return True
 
     def paintEvent(self, _):

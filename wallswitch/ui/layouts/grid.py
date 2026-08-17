@@ -26,6 +26,11 @@ class GridLayout(BaseLayout):
         self.anim.setEasingCurve(QEasingCurve.Type.OutExpo)
         self.anim.setDuration(350)
 
+    def set_initial_index(self, index: int):
+        self.target_idx = index
+        target_row = index // self.cols
+        self._offset_y = float((target_row - 1) * (self.thumb_h + self.spacing))
+
     @pyqtProperty(float)
     def offset_y(self):
         return self._offset_y

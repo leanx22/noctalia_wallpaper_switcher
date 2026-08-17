@@ -20,7 +20,7 @@ def get_ram_usage() -> str:
     return "N/A"
 from wallswitch.core.state import AppState
 from wallswitch.core.loader import ThumbnailLoader
-from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir
+from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir, get_current_wallpaper
 from wallswitch.ui.layouts import get_layout
 
 
@@ -57,6 +57,12 @@ class WallpaperSwitcher(QWidget):
         wp_dir = resolve_wallpaper_dir()
         self.state.wallpapers = get_wallpapers(wp_dir)
         self.state.total_wallpapers = len(self.state.wallpapers)
+        
+        current = get_current_wallpaper()
+        if current and current in self.state.wallpapers:
+            self.state.current_index = self.state.wallpapers.index(current)
+        else:
+            self.state.current_index = 0
 
     def _build_ui(self):
         colors = get_noctalia_colors()
@@ -83,10 +89,12 @@ class WallpaperSwitcher(QWidget):
         
         # Row 1: Layout Widget
         layout_name = config.get("appearance", "layout", "carousel")
-        is_sidebar = (layout_name == "sidebar")
         
         self.carousel = get_layout(layout_name, items)
+        self.carousel.set_initial_index(self.state.current_index)
         self.carousel.idx_changed.connect(self._update_counter)
+        
+        is_vertical_ui = self.carousel.prefers_vertical_ui
         
         layout_container = QFrame()
         layout_container.setStyleSheet(f"background-color: rgba(0, 0, 0, {bg_op1}); border: 2px solid {border_col}; border-radius: {win_radius}px;")
@@ -97,18 +105,19 @@ class WallpaperSwitcher(QWidget):
         self.root.addWidget(layout_container, 0, Qt.AlignmentFlag.AlignHCenter)
 
         # Row 2: Bottom Bar (Title, Controls, Stats)
-        row2 = QVBoxLayout() if is_sidebar else QHBoxLayout()
+        row2 = QVBoxLayout() if is_vertical_ui else QHBoxLayout()
         row2.setContentsMargins(0, 0, 0, 0)
         row2.setSpacing(10)
         
         bottom_bg_css = f"background-color: rgba(0, 0, 0, {bg_op2}); border: 2px solid {border_col}; border-radius: {max(0, win_radius - 4)}px;"
         
-        if not is_sidebar: row2.addStretch()
+        if not is_vertical_ui: row2.addStretch()
         
         # 1. Title
         show_title = config.get("appearance", "show_title", True)
         if show_title:
             ttl_container = QFrame()
+            ttl_container.setMinimumHeight(42)
             ttl_container.setStyleSheet(bottom_bg_css)
             ttl_layout = QHBoxLayout(ttl_container)
             ttl_layout.setContentsMargins(15, 8, 15, 8)
@@ -121,13 +130,14 @@ class WallpaperSwitcher(QWidget):
             
             ttl_layout.addWidget(ico)
             ttl_layout.addWidget(ttl)
-            if is_sidebar: row2.addWidget(ttl_container, 0, Qt.AlignmentFlag.AlignHCenter)
+            if is_vertical_ui: row2.addWidget(ttl_container, 0, Qt.AlignmentFlag.AlignHCenter)
             else: row2.addWidget(ttl_container)
             
         # 2. Controls
         show_controls = config.get("appearance", "show_controls", True)
         if show_controls:
             ctrl_container = QFrame()
+            ctrl_container.setMinimumHeight(42)
             ctrl_container.setStyleSheet(bottom_bg_css)
             ctrl_layout = QHBoxLayout(ctrl_container)
             ctrl_layout.setContentsMargins(15, 8, 15, 8)
@@ -136,7 +146,7 @@ class WallpaperSwitcher(QWidget):
             hint = QLabel(hint_text)
             hint.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 13px; font-weight: bold; background: transparent; border: none;")
             ctrl_layout.addWidget(hint)
-            if is_sidebar: row2.addWidget(ctrl_container, 0, Qt.AlignmentFlag.AlignHCenter)
+            if is_vertical_ui: row2.addWidget(ctrl_container, 0, Qt.AlignmentFlag.AlignHCenter)
             else: row2.addWidget(ctrl_container)
             
         # 3. Stats and Index
@@ -145,6 +155,7 @@ class WallpaperSwitcher(QWidget):
         
         if show_stats or show_index:
             stat_container = QFrame()
+            stat_container.setMinimumHeight(42)
             stat_container.setStyleSheet(bottom_bg_css)
             stat_layout = QHBoxLayout(stat_container)
             stat_layout.setContentsMargins(15, 8, 15, 8)
@@ -160,13 +171,13 @@ class WallpaperSwitcher(QWidget):
             if not show_index: self.lbl_count.hide()
             stat_layout.addWidget(self.lbl_count)
             
-            if is_sidebar: row2.addWidget(stat_container, 0, Qt.AlignmentFlag.AlignHCenter)
+            if is_vertical_ui: row2.addWidget(stat_container, 0, Qt.AlignmentFlag.AlignHCenter)
             else: row2.addWidget(stat_container)
         else:
             self.lbl_stats = QLabel()
             self.lbl_count = QLabel()
             
-        if not is_sidebar: row2.addStretch()
+        if not is_vertical_ui: row2.addStretch()
         
         self.root.addLayout(row2)
         
@@ -174,7 +185,7 @@ class WallpaperSwitcher(QWidget):
         self.root.activate()
         
         # Adjust Window Size
-        if is_sidebar:
+        if is_vertical_ui:
             win_w = max(self.carousel.width() + 160, 500, self.root.sizeHint().width())
         else:
             win_w = max(self.carousel.width() + 160, 850, self.root.sizeHint().width())

@@ -15,6 +15,10 @@ class CoverFlowLayout(BaseLayout):
         self.anim.setEasingCurve(QEasingCurve.Type.OutExpo)
         self.anim.setDuration(400)
 
+    def set_initial_index(self, index: int):
+        self.target_idx = index
+        self._offset = float(index)
+
     @pyqtProperty(float)
     def offset(self):
         return self._offset

@@ -23,6 +23,22 @@ def resolve_wallpaper_dir() -> str:
             pass
     return str(Path.home() / "Imágenes" / "wallpapers")
 
+def get_current_wallpaper() -> str | None:
+    path = Path.home() / ".cache" / "noctalia" / "wallpapers.json"
+    if path.exists():
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            walls = data.get("wallpapers", {})
+            for mon, modes in walls.items():
+                if "dark" in modes:
+                    return modes["dark"]
+                if "light" in modes:
+                    return modes["light"]
+        except:
+            pass
+    return None
+
 def get_wallpapers(directory: str) -> list[str]:
     if not os.path.exists(directory):
         return []

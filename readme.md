@@ -59,3 +59,76 @@ wallpaper_dir_override = "/home/lean/Imágenes/Wallpapers"
 # Command executed when a wallpaper is applied. {{path}} is the absolute path of the chosen image.
 apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{{path}}", "all"]
 ```
+
+## Custom Layouts
+WallSwitch supports a modular architecture for the community to create and share their own gallery layouts. 
+
+To create a custom layout:
+1. Create a `.py` file inside `~/.config/wallpaper-switcher/layouts/` (e.g., `mylayout.py`).
+2. Inside the file, create a class that inherits from `BaseLayout` and implement the required methods.
+3. Update your `config.toml` to set `layout = "mylayout"`.
+
+Here is a minimal boilerplate for a custom layout:
+
+```python
+from PyQt6.QtCore import Qt, QPropertyAnimation, pyqtProperty
+from PyQt6.QtGui import QPainter
+from wallswitch.ui.layouts.base import BaseLayout
+
+class MyLayout(BaseLayout):
+    def __init__(self, items):
+        super().__init__(items)
+        self.setFixedSize(600, 200) # Define layout dimensions
+        self._offset = 0.0
+        
+        # Optional: Add animation for transitions
+        self.anim = QPropertyAnimation(self, b"offset")
+        self.anim.setDuration(300)
+
+    # 1. Synchronization (Required):
+    # Called by the engine on startup to focus the active wallpaper
+    def set_initial_index(self, index: int):
+        self.target_idx = index
+        self._offset = float(index)
+
+    # Property for animation updates
+    @pyqtProperty(float)
+    def offset(self): return self._offset
+    
+    @offset.setter
+    def offset(self, val):
+        self._offset = val
+        self.update() # Trigger repaint
+
+    # 2. Input Handling (Required):
+    # Respond to keyboard inputs to move selection
+    def handle_key(self, event) -> bool:
+        if event.key() == Qt.Key.Key_Right:
+            self.target_idx += 1
+        elif event.key() == Qt.Key.Key_Left:
+            self.target_idx -= 1
+        else:
+            return False # Ignored key
+            
+        self.idx_changed.emit(self.get_real_idx()) # Notify the core
+        
+        # Animate the transition
+        self.anim.stop()
+        self.anim.setEndValue(float(self.target_idx))
+        self.anim.start()
+        return True
+
+    # 3. Auxiliary UI Setup (Optional):
+    # Override this to True if your layout is tall/narrow and requires
+    # the auxiliary UI (title, stats, hints) to be stacked vertically.
+    @property
+    def prefers_vertical_ui(self) -> bool:
+        return False
+
+    # 4. Rendering (Required):
+    # Paint your layout using QPainter
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing)
+        # Access the items via self.items and paint them based on self._offset!
+```

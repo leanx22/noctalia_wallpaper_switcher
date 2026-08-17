@@ -36,6 +36,10 @@ class CarouselLayout(BaseLayout):
         carousel_w = n_vis * (self.thumb_w + self.thumb_spacing) - self.thumb_spacing
         self.setFixedSize(int(carousel_w), int(self.thumb_h + self.label_h + 50))
 
+    def set_initial_index(self, index: int):
+        self.target_idx = index
+        self._visual_idx = float(index)
+
     @pyqtProperty(float)
     def visual_idx(self): return self._visual_idx
 
