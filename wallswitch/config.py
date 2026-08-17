@@ -12,23 +12,27 @@ def hex_to_rgb(hex_str, default=(255, 255, 255)):
     except:
         return default
 
-def get_default_toml():
-    noctalia_colors_path = Path.home() / ".config" / "noctalia" / "colors.json"
+def get_noctalia_colors():
     colors = {
+        "mPrimary": "#63afe8",
+        "mOnPrimary": "#181f24",
+        "mSecondary": "#4d57e5",
         "mSurface": "#11111b",
         "mOnSurface": "#cdd6f4",
         "mSurfaceVariant": "#1e1e2e",
         "mOnSurfaceVariant": "#a6adc8",
         "mOutline": "#45475a"
     }
-    
-    if noctalia_colors_path.exists():
+    path = Path.home() / ".config" / "noctalia" / "colors.json"
+    if path.exists():
         try:
-            with open(noctalia_colors_path, "r") as f:
-                c = json.load(f)
-                colors.update(c)
-        except:
-            pass
+            with open(path, "r") as f:
+                colors.update(json.load(f))
+        except: pass
+    return colors
+
+def get_default_toml():
+    colors = get_noctalia_colors()
 
     surf = hex_to_rgb(colors["mSurface"])
     on_surf = hex_to_rgb(colors["mOnSurface"])
@@ -124,7 +128,8 @@ class Config:
             except (PermissionError, tomllib.TOMLDecodeError) as e:
                 print(f"[WARN] Falló la lectura de {self.config_file}: {e}. Usando valores por defecto.", file=sys.stderr)
 
-    def get(self, section, key):
-        return self.data.get(section, {}).get(key)
+    def get(self, section, key, default=None):
+        val = self.data.get(section, {}).get(key)
+        return val if val is not None else default
         
 config = Config()

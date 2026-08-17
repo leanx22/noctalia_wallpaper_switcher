@@ -13,7 +13,6 @@ class ThumbnailLoader(QThread):
         self.paths = paths
         self.queue = queue.Queue()
         self.loaded_indices = set()
-        self.is_cancelled = False
         self.colors_cache = {}
 
     def set_center_index(self, index: int):
@@ -33,7 +32,7 @@ class ThumbnailLoader(QThread):
         thumb_w = config.get("appearance", "cache_thumb_w") or 400
         thumb_h = config.get("appearance", "cache_thumb_h") or 225
 
-        while not self.is_cancelled:
+        while not self.isInterruptionRequested():
             try:
                 center_idx = self.queue.get(timeout=0.1)
                 while not self.queue.empty():
@@ -60,7 +59,7 @@ class ThumbnailLoader(QThread):
             cache_updated = False
             
             for idx in load_order:
-                if self.is_cancelled: break
+                if self.isInterruptionRequested(): break
                 
                 if not self.queue.empty():
                     break
@@ -105,7 +104,7 @@ class ThumbnailLoader(QThread):
                 except Exception as e:
                     print(f"[Loader Error on {path_str}]: {e}")
 
-            if cache_updated and not self.is_cancelled:
+            if cache_updated and not self.isInterruptionRequested():
                 try:
                     with open(config.colors_file, "w") as f:
                         json.dump(self.colors_cache, f)

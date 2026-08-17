@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, Q
 from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtGui import QPainter, QPainterPath, QColor, QRadialGradient, QBrush, QPen, QGuiApplication, QKeyEvent
 
-from wallswitch.config import config
+from wallswitch.config import config, get_noctalia_colors
 
 def get_ram_usage() -> str:
     try:
@@ -24,21 +24,6 @@ from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_w
 from wallswitch.ui.layouts import get_layout
 
 
-def get_live_colors():
-    colors = {
-        "mPrimary": "#63afe8",
-        "mOnPrimary": "#181f24",
-        "mSecondary": "#4d57e5",
-        "mSurface": "#082235",
-        "mOnSurface": "#f2f2f3",
-    }
-    path = Path.home() / ".config" / "noctalia" / "colors.json"
-    if path.exists():
-        try:
-            with open(path, "r") as f:
-                colors.update(json.load(f))
-        except: pass
-    return colors
 
 class WallpaperSwitcher(QWidget):
     def __init__(self):
@@ -74,7 +59,7 @@ class WallpaperSwitcher(QWidget):
         self.state.total_wallpapers = len(self.state.wallpapers)
 
     def _build_ui(self):
-        colors = get_live_colors()
+        colors = get_noctalia_colors()
         accent_color = QColor(colors["mPrimary"])
         
         items = [{"path": p, "name": Path(p).stem, "pixmap": None, "color": accent_color} for p in self.state.wallpapers]
@@ -86,32 +71,25 @@ class WallpaperSwitcher(QWidget):
         self.root.setContentsMargins(40, 40, 40, 40)
         self.root.setSpacing(25)
         
-        def hex_to_rgba(h, alpha=1.0):
-            h = h.lstrip("#")
-            if len(h) != 6: return f"rgba(0,0,0,{alpha})"
-            r, g, b = tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
-            return f"rgba({r}, {g}, {b}, {alpha})"
-            
         prim_color = colors["mPrimary"]
         sec_color = colors["mSecondary"]
         
         # Configuration properties
-        bg_op1 = config.get("appearance", "bg_opacity_row1")
-        if bg_op1 is None: bg_op1 = 0.5
-        bg_op2 = config.get("appearance", "bg_opacity_row2")
-        if bg_op2 is None: bg_op2 = 0.5
-        border_type = config.get("appearance", "border_color_type")
+        bg_op1 = config.get("appearance", "bg_opacity_row1", 0.5)
+        bg_op2 = config.get("appearance", "bg_opacity_row2", 0.5)
+        border_type = config.get("appearance", "border_color_type", "secondary")
         border_col = prim_color if border_type == "primary" else sec_color
+        win_radius = config.get("appearance", "win_radius", 24)
         
         # Row 1: Layout Widget
-        layout_name = config.get("appearance", "layout") or "carousel"
+        layout_name = config.get("appearance", "layout", "carousel")
         is_sidebar = (layout_name == "sidebar")
         
         self.carousel = get_layout(layout_name, items)
         self.carousel.idx_changed.connect(self._update_counter)
         
         layout_container = QFrame()
-        layout_container.setStyleSheet(f"background-color: rgba(0, 0, 0, {bg_op1}); border: 2px solid {border_col}; border-radius: 20px;")
+        layout_container.setStyleSheet(f"background-color: rgba(0, 0, 0, {bg_op1}); border: 2px solid {border_col}; border-radius: {win_radius}px;")
         layout_box = QVBoxLayout(layout_container)
         layout_box.setContentsMargins(20, 20, 20, 20)
         layout_box.addWidget(self.carousel)
@@ -123,13 +101,13 @@ class WallpaperSwitcher(QWidget):
         row2.setContentsMargins(0, 0, 0, 0)
         row2.setSpacing(10)
         
-        bottom_bg_css = f"background-color: rgba(0, 0, 0, {bg_op2}); border: 2px solid {border_col}; border-radius: 16px;"
+        bottom_bg_css = f"background-color: rgba(0, 0, 0, {bg_op2}); border: 2px solid {border_col}; border-radius: {max(0, win_radius - 4)}px;"
         
         if not is_sidebar: row2.addStretch()
         
         # 1. Title
-        show_title = config.get("appearance", "show_title")
-        if show_title is None or show_title:
+        show_title = config.get("appearance", "show_title", True)
+        if show_title:
             ttl_container = QFrame()
             ttl_container.setStyleSheet(bottom_bg_css)
             ttl_layout = QHBoxLayout(ttl_container)
@@ -147,8 +125,8 @@ class WallpaperSwitcher(QWidget):
             else: row2.addWidget(ttl_container)
             
         # 2. Controls
-        show_controls = config.get("appearance", "show_controls")
-        if show_controls is None or show_controls:
+        show_controls = config.get("appearance", "show_controls", True)
+        if show_controls:
             ctrl_container = QFrame()
             ctrl_container.setStyleSheet(bottom_bg_css)
             ctrl_layout = QHBoxLayout(ctrl_container)
@@ -162,10 +140,8 @@ class WallpaperSwitcher(QWidget):
             else: row2.addWidget(ctrl_container)
             
         # 3. Stats and Index
-        show_stats = config.get("appearance", "show_stats")
-        if show_stats is None: show_stats = True
-        show_index = config.get("appearance", "show_index")
-        if show_index is None: show_index = True
+        show_stats = config.get("appearance", "show_stats", True)
+        show_index = config.get("appearance", "show_index", True)
         
         if show_stats or show_index:
             stat_container = QFrame()
@@ -253,7 +229,7 @@ class WallpaperSwitcher(QWidget):
 
     def reload_cache(self):
         if self._loader and self._loader.isRunning():
-            self._loader.is_cancelled = True
+            self._loader.requestInterruption()
             self._loader.quit()
             self._loader.wait()
 
@@ -296,7 +272,7 @@ class WallpaperSwitcher(QWidget):
 
     def closeEvent(self, event):
         if self._loader and self._loader.isRunning():
-            self._loader.is_cancelled = True
+            self._loader.requestInterruption()
             self._loader.quit()
             self._loader.wait(500)
         super().closeEvent(event)
