@@ -22,6 +22,7 @@ from wallswitch.core.state import AppState
 from wallswitch.core.loader import ThumbnailLoader
 from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir, get_current_wallpaper
 from wallswitch.ui.layouts import get_layout
+from wallswitch.ui.modules import get_module
 
 
 
@@ -104,78 +105,33 @@ class WallpaperSwitcher(QWidget):
         
         self.root.addWidget(layout_container, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        # Row 2: Bottom Bar (Title, Controls, Stats)
+        # Row 2: Bottom Bar (Modules)
         row2 = QVBoxLayout() if is_vertical_ui else QHBoxLayout()
         row2.setContentsMargins(0, 0, 0, 0)
         row2.setSpacing(10)
         
-        bottom_bg_css = f"background-color: rgba(0, 0, 0, {bg_op2}); border: 2px solid {border_col}; border-radius: {max(0, win_radius - 4)}px;"
-        
         if not is_vertical_ui: row2.addStretch()
         
-        # 1. Title
-        show_title = config.get("appearance", "show_title", True)
-        if show_title:
-            ttl_container = QFrame()
-            ttl_container.setMinimumHeight(42)
-            ttl_container.setStyleSheet(bottom_bg_css)
-            ttl_layout = QHBoxLayout(ttl_container)
-            ttl_layout.setContentsMargins(15, 8, 15, 8)
-            ttl_layout.setSpacing(10)
-            
-            ico = QLabel("")
-            ico.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 22px; font-weight: bold; background: transparent; border: none;")
-            ttl = QLabel("WallSwitch")
-            ttl.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 16px; font-weight: bold; background: transparent; border: none;")
-            
-            ttl_layout.addWidget(ico)
-            ttl_layout.addWidget(ttl)
-            if is_vertical_ui: row2.addWidget(ttl_container, 0, Qt.AlignmentFlag.AlignHCenter)
-            else: row2.addWidget(ttl_container)
-            
-        # 2. Controls
-        show_controls = config.get("appearance", "show_controls", True)
-        if show_controls:
-            ctrl_container = QFrame()
-            ctrl_container.setMinimumHeight(42)
-            ctrl_container.setStyleSheet(bottom_bg_css)
-            ctrl_layout = QHBoxLayout(ctrl_container)
-            ctrl_layout.setContentsMargins(15, 8, 15, 8)
-            
-            hint_text = "  Nav  ·  󰌑 Apply  ·  󱊷 Close  ·  F1 Reload"
-            hint = QLabel(hint_text)
-            hint.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 13px; font-weight: bold; background: transparent; border: none;")
-            ctrl_layout.addWidget(hint)
-            if is_vertical_ui: row2.addWidget(ctrl_container, 0, Qt.AlignmentFlag.AlignHCenter)
-            else: row2.addWidget(ctrl_container)
-            
-        # 3. Stats and Index
-        show_stats = config.get("appearance", "show_stats", True)
-        show_index = config.get("appearance", "show_index", True)
+        ctx = {
+            "state": self.state,
+            "bg_opacity": bg_op2,
+            "border_color": border_col,
+            "win_radius": win_radius,
+            "primary_font": primary_font,
+            "is_vertical_ui": is_vertical_ui
+        }
         
-        if show_stats or show_index:
-            stat_container = QFrame()
-            stat_container.setMinimumHeight(42)
-            stat_container.setStyleSheet(bottom_bg_css)
-            stat_layout = QHBoxLayout(stat_container)
-            stat_layout.setContentsMargins(15, 8, 15, 8)
-            stat_layout.setSpacing(15)
-            
-            self.lbl_stats = QLabel("󰘚 -- MB  ·   -- cache")
-            self.lbl_stats.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 14px; font-weight: bold; background: transparent; border: none;")
-            if not show_stats: self.lbl_stats.hide()
-            stat_layout.addWidget(self.lbl_stats)
-            
-            self.lbl_count = QLabel(f"1 / {self.state.total_wallpapers}" if self.state.total_wallpapers else "0 / 0")
-            self.lbl_count.setStyleSheet(f"color: {border_col}; font-family: '{primary_font}'; font-size: 15px; font-weight: bold; background: transparent; border: none;")
-            if not show_index: self.lbl_count.hide()
-            stat_layout.addWidget(self.lbl_count)
-            
-            if is_vertical_ui: row2.addWidget(stat_container, 0, Qt.AlignmentFlag.AlignHCenter)
-            else: row2.addWidget(stat_container)
-        else:
-            self.lbl_stats = QLabel()
-            self.lbl_count = QLabel()
+        module_names = config.get("appearance", "modules", ["title", "controls", "stats", "index"])
+        self.modules = []
+        
+        for m_name in module_names:
+            mod = get_module(m_name, ctx)
+            if mod:
+                self.modules.append(mod)
+                if is_vertical_ui:
+                    row2.addWidget(mod, 0, Qt.AlignmentFlag.AlignHCenter)
+                else:
+                    row2.addWidget(mod)
             
         if not is_vertical_ui: row2.addStretch()
         
@@ -201,7 +157,9 @@ class WallpaperSwitcher(QWidget):
     def _update_counter(self, actual_idx: int):
         self.state.current_index = actual_idx
         if self.state.wallpapers:
-            self.lbl_count.setText(f"{actual_idx + 1} / {self.state.total_wallpapers}")
+            for mod in getattr(self, "modules", []):
+                mod.on_index_changed(actual_idx)
+                
             if self._loader:
                 self._loader.set_center_index(actual_idx)
                 
@@ -228,7 +186,8 @@ class WallpaperSwitcher(QWidget):
     def _update_stats(self):
         ram = get_ram_usage()
         loaded = len(self._loader.loaded_indices) if self._loader else 0
-        self.lbl_stats.setText(f"󰘚 {ram}  ·   {loaded} cache")
+        for mod in getattr(self, "modules", []):
+            mod.on_stats_updated(ram, loaded)
 
     def _on_loaded(self, idx: int, pix, color: QColor):
         if 0 <= idx < len(self.carousel.items):

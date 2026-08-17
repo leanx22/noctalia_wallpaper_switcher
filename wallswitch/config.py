@@ -60,10 +60,7 @@ card_border_color = [{outline[0]}, {outline[1]}, {outline[2]}, 100]
 
 # Available layouts: carousel, grid, coverflow, sidebar
 layout = "grid"
-show_title = true
-show_controls = true
-show_stats = true
-show_index = true
+modules = ["title", "controls", "stats", "index"]
 bg_opacity_row1 = 0.5
 bg_opacity_row2 = 0.5
 border_color_type = "secondary"

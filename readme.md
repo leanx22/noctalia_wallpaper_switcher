@@ -132,3 +132,44 @@ class MyLayout(BaseLayout):
         painter.setRenderHints(QPainter.RenderHint.Antialiasing)
         # Access the items via self.items and paint them based on self._offset!
 ```
+
+## Custom Modules
+Just like layouts, the bottom bar (Row 2) is entirely modular! You can create custom UI blocks (like a clock, a visualizer, or custom text) and arrange them in any order.
+
+1. Create a `.py` file inside `~/.config/wallpaper-switcher/modules/` (e.g., `mymodule.py`).
+2. Inside the file, create a class that inherits from `BaseModule`.
+3. In your `config.toml`, define the `modules` array in the `[appearance]` block to dictate their order:
+```toml
+[appearance]
+modules = ["title", "mymodule", "stats", "index"]
+```
+
+Here is a boilerplate for a custom module:
+
+```python
+from PyQt6.QtWidgets import QHBoxLayout, QLabel
+from wallswitch.ui.modules.base import BaseModule
+
+class MyModule(BaseModule):
+    # Note: Context dict contains 'state', 'border_color', 'primary_font', etc.
+    def __init__(self, ctx: dict):
+        super().__init__(ctx)
+        
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(15, 8, 15, 8)
+        
+        self.label = QLabel("Hello World!")
+        
+        border_col = self.ctx.get("border_color", "#ffffff")
+        self.label.setStyleSheet(f"color: {border_col}; font-weight: bold;")
+        
+        layout.addWidget(self.label)
+
+    # Optional: Update when the user changes wallpaper selection
+    def on_index_changed(self, idx: int):
+        pass
+        
+    # Optional: Update every second with system stats
+    def on_stats_updated(self, ram_mb: str, cache_count: int):
+        pass
+```
