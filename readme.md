@@ -41,11 +41,9 @@ Here is an example of the available settings you can tweak to change layouts, ap
 # Available layouts: "carousel", "grid", "coverflow", "sidebar"
 layout = "grid"
 
-# UI visibility options
-show_title = true
-show_controls = true
-show_stats = true
-show_index = true
+# UI Modules (Order matters)
+# Built-in modules: "title", "controls", "stats", "index"
+modules = ["title", "controls", "stats", "index"]
 
 # Thumbnail cache dimensions
 cache_thumb_w = 400
