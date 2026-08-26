@@ -1,5 +1,7 @@
 # WallSwitch
 
+![WallSwitch Demo](assets/demo.gif)
+
 **Note:** This project is completely "vibecoded". It was built purely out of experimentation and visual enjoyment rather than following strict software design paradigms.
 
 ## Overview
