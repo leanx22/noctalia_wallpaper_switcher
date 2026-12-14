@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 
 class BaseLayout(QWidget):
     idx_changed = pyqtSignal(int)
@@ -20,6 +20,16 @@ class BaseLayout(QWidget):
     def prefers_vertical_ui(self) -> bool:
         return False
         
+    @staticmethod
+    def tab_delta(event) -> int:
+        """-1 for Shift+Tab (Qt sends Key_Backtab), +1 for Tab, 0 otherwise."""
+        k = event.key()
+        if k == Qt.Key.Key_Backtab or (k == Qt.Key.Key_Tab and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            return -1
+        if k == Qt.Key.Key_Tab:
+            return 1
+        return 0
+
     def get_real_idx(self) -> int:
         if not self.items: return 0
         return self.target_idx % len(self.items)

@@ -39,3 +39,8 @@ def clear_walls():
             shutil.rmtree(p)
         else:
             p.unlink()
+
+
+def clear_cache():
+    from wallswitch.config import config
+    shutil.rmtree(config.cache_dir, ignore_errors=True)

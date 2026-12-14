@@ -4,7 +4,7 @@ import tests  # noqa: F401
 from PyQt6.QtGui import QColor, QImage
 
 from tests import WALL_DIR
-from tests.helpers import app, clear_walls, make_image, wait_until
+from tests.helpers import app, clear_cache, clear_walls, make_image, wait_until
 
 
 class LoaderTests(unittest.TestCase):
@@ -38,6 +38,7 @@ class CacheKeyTests(unittest.TestCase):
     def setUp(self):
         app()
         clear_walls()
+        clear_cache()
 
     def test_thumb_key_changes_when_file_changes(self):
         import os

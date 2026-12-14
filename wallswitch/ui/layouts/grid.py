@@ -42,7 +42,9 @@ class GridLayout(BaseLayout):
 
     def handle_key(self, event) -> bool:
         k = event.key()
-        if k == Qt.Key.Key_Right:
+        if (d := self.tab_delta(event)):
+            self.target_idx += d
+        elif k == Qt.Key.Key_Right:
             self.target_idx += 1
         elif k == Qt.Key.Key_Left:
             self.target_idx -= 1
