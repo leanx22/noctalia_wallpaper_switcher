@@ -1,3 +1,4 @@
+from PyQt6.QtCore import QProcess
 from PyQt6.QtWidgets import QFrame
 
 class BaseModule(QFrame):
@@ -20,3 +21,12 @@ class BaseModule(QFrame):
     def on_stats_updated(self, ram_mb: str, cache_count: int):
         """Called periodically with system/app statistics."""
         pass
+
+    def on_close(self):
+        """Called once when the switcher closes. Default: stop any child QProcess."""
+        for proc in self.findChildren(QProcess):
+            if proc.state() != QProcess.ProcessState.NotRunning:
+                proc.terminate()
+                if not proc.waitForFinished(300):
+                    proc.kill()
+                    proc.waitForFinished(300)

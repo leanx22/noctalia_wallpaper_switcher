@@ -241,6 +241,13 @@ class WallpaperSwitcher(QWidget):
         pass
 
     def closeEvent(self, event):
+        if not getattr(self, "_closed", False):
+            self._closed = True
+            for mod in getattr(self, "modules", []):
+                try:
+                    mod.on_close()
+                except Exception as e:
+                    print(f"[WARN] on_close failed for {type(mod).__name__}: {e}")
         if self._loader and self._loader.isRunning():
             self._loader.requestInterruption()
             self._loader.quit()
