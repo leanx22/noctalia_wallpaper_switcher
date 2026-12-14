@@ -189,3 +189,14 @@ class MyModule(BaseModule):
     def on_close(self):
         super().on_close()
 ```
+
+## Development
+Run the test suite (it uses a temporary `HOME`, so your real config and cache are never touched):
+```bash
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t . -v
+```
+
+Benchmark thumbnail generation with a cold cache (uses your wallpaper folder but an isolated temporary cache):
+```bash
+python3 scripts/bench_loader.py 4   # argument = number of loader threads
+```
