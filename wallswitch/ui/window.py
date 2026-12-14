@@ -14,10 +14,10 @@ def get_ram_usage() -> str:
             for line in f:
                 if line.startswith('VmRSS:'):
                     kb = int(line.split()[1])
-                    return f"{kb / 1024:.1f} MB"
+                    return f"{kb / 1024:.1f}"
     except Exception:
         pass
-    return "N/A"
+    return "--"
 from wallswitch.core.state import AppState
 from wallswitch.core.loader import ThumbnailLoader
 from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir, get_current_wallpaper
