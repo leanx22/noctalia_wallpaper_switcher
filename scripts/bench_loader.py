@@ -24,6 +24,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
 from wallswitch.core.loader import ThumbnailLoader
+from wallswitch.core.memory import tune_malloc
 from wallswitch.core.wallpaper import get_wallpapers, resolve_wallpaper_dir
 
 WORKERS = int(sys.argv[1]) if len(sys.argv) > 1 else None
@@ -39,6 +40,7 @@ def rss_mb() -> int:
 
 
 def main():
+    tune_malloc()  # same as wallswitch.__main__
     app = QApplication(sys.argv)
     paths = get_wallpapers(resolve_wallpaper_dir())
     if not paths:
