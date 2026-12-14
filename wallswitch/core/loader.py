@@ -1,9 +1,45 @@
 import hashlib
 import json
+import os
 import queue
 from PyQt6.QtCore import QThread, pyqtSignal, QSize, Qt
 from PyQt6.QtGui import QImage, QColor, QImageReader
 from wallswitch.config import config
+
+def thumb_key(path: str, w: int, h: int) -> str | None:
+    """Cache key that changes when the file is modified (mtime/size) or the thumb size changes."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    raw = f"{path}|{st.st_mtime_ns}|{st.st_size}|{w}x{h}"
+    return hashlib.md5(raw.encode()).hexdigest()
+
+
+def prune_cache(paths: list[str], w: int, h: int) -> int:
+    """Delete thumbnails and color entries that don't belong to `paths`. Returns files removed."""
+    valid = {k for k in (thumb_key(str(p), w, h) for p in paths) if k}
+    removed = 0
+    if config.thumbs_dir.exists():
+        for f in config.thumbs_dir.glob("*.jpg"):
+            if f.stem not in valid:
+                try:
+                    f.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+    if config.colors_file.exists():
+        try:
+            with open(config.colors_file, "r") as f:
+                colors = json.load(f)
+            kept = {k: v for k, v in colors.items() if k in valid}
+            if len(kept) != len(colors):
+                with open(config.colors_file, "w") as f:
+                    json.dump(kept, f)
+        except Exception:
+            pass
+    return removed
+
 
 class ThumbnailLoader(QThread):
     loaded = pyqtSignal(int, QImage, QColor)
@@ -68,14 +104,16 @@ class ThumbnailLoader(QThread):
                     continue
 
                 path_str = str(self.paths[idx])
-                path_hash = hashlib.md5(path_str.encode()).hexdigest()
-                thumb_path = config.thumbs_dir / f"{path_hash}.jpg"
+                key = thumb_key(path_str, thumb_w, thumb_h)
+                if key is None:
+                    continue
+                thumb_path = config.thumbs_dir / f"{key}.jpg"
 
                 try:
-                    if thumb_path.exists() and path_str in self.colors_cache:
+                    if thumb_path.exists() and key in self.colors_cache:
                         cached_img = QImageReader(str(thumb_path)).read()
                         if not cached_img.isNull():
-                            color_hex = self.colors_cache[path_str]
+                            color_hex = self.colors_cache[key]
                             self.loaded.emit(idx, cached_img, QColor(color_hex))
                             self.loaded_indices.add(idx)
                             continue
@@ -97,7 +135,7 @@ class ThumbnailLoader(QThread):
                         img = img.copy(ox, oy, thumb_w, thumb_h)
 
                     img.save(str(thumb_path), "JPG", 85)
-                    self.colors_cache[path_str] = avg_color.name()
+                    self.colors_cache[key] = avg_color.name()
                     cache_updated = True
 
                     self.loaded.emit(idx, img, avg_color)
