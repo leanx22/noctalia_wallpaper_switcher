@@ -122,16 +122,21 @@ class ThumbnailLoader(QThread):
                 return center
 
     def _order(self, center: int) -> list[int]:
-        """Indices by circular distance to center: the visible window only."""
+        """Indices by circular distance to center. The visible window comes first; with `precache`
+        the rest of the folder follows (those are only written to disk, never emitted)."""
         n = len(self.paths)
         center %= n
         out, seen = [], set()
-        for d in range(min(VISIBLE_RADIUS, n // 2) + 1):
+        reach = n // 2 if self.precache else min(VISIBLE_RADIUS, n // 2)
+        visible_count = 0
+        for d in range(reach + 1):
             for i in ((center + d) % n, (center - d) % n):
                 if i not in seen:
                     seen.add(i)
                     out.append(i)
-        self._visible = set(out)
+            if d == min(VISIBLE_RADIUS, n // 2):
+                visible_count = len(out)
+        self._visible = set(out[:visible_count])
         return out
 
     def _load_colors(self):
@@ -176,9 +181,16 @@ class ThumbnailLoader(QThread):
                     pos += 1
                     if idx in busy or idx in self.loaded_indices:
                         continue
+                    visible = idx in self._visible
+                    if not visible and idx in self._on_disk:
+                        continue
                     path = str(self.paths[idx])
                     key = thumb_key(path, w, h)
                     if key is None:
+                        continue
+                    if (not visible and key in self.colors_cache
+                            and (config.thumbs_dir / f"{key}.jpg").exists()):
+                        self._on_disk.add(idx)  # precache target already cached: nothing to do
                         continue
                     fut = pool.submit(load_job, path, key, self.colors_cache.get(key), w, h)
                     in_flight[fut] = (idx, key)

@@ -191,3 +191,74 @@ class ParallelLoaderTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: len(self.got) >= 4))
         wait_until(lambda: False, timeout=0.3)
         self.assertEqual(sorted(self.got), [0, 1, 3, 4])
+
+
+class PrecacheTests(unittest.TestCase):
+    def setUp(self):
+        app()
+        clear_walls()
+        clear_cache()
+        self.loader = None
+
+    def tearDown(self):
+        if self.loader:
+            self.loader.requestInterruption()
+            self.loader.quit()
+            self.loader.wait(3000)
+
+    def _start(self, paths, precache):
+        from wallswitch.core.loader import ThumbnailLoader
+        self.got = []
+        self.loader = ThumbnailLoader(paths, workers=4, precache=precache)
+        self.loader.loaded.connect(lambda i, img, col: self.got.append(i))
+        self.loader.start()
+        self.loader.set_center_index(0)
+
+    def _jpgs(self, paths=None):
+        """Thumbnail files on disk. With `paths`, only those belonging to them: workers of a loader
+        stopped by an earlier test may still finish writing stray files for other keys."""
+        from wallswitch.config import config
+        from wallswitch.core.loader import thumb_key
+        files = list(config.thumbs_dir.glob("*.jpg"))
+        if paths is None:
+            return files
+        keys = {thumb_key(p, 400, 225) for p in paths}
+        return [f for f in files if f.stem in keys]
+
+    def test_precache_writes_whole_folder_but_emits_only_visible(self):
+        import json
+        from wallswitch.config import config
+        paths = make_many(40)
+        self._start(paths, precache=True)
+        self.assertTrue(wait_until(lambda: len(self._jpgs(paths)) == 40, timeout=15))
+        from wallswitch.core.loader import thumb_key
+        keys = {thumb_key(p, 400, 225) for p in paths}
+
+        def colors_saved():
+            try:
+                return keys <= set(json.loads(config.colors_file.read_text()))
+            except (OSError, ValueError):
+                return False
+        self.assertTrue(wait_until(colors_saved, timeout=5))
+        self.assertEqual(len(self.got), 31)
+
+    def test_without_precache_only_visible_window_is_generated(self):
+        paths = make_many(40)
+        self._start(paths, precache=False)
+        self.assertTrue(wait_until(lambda: len(self.got) >= 31))
+        wait_until(lambda: False, timeout=0.4)
+        self.assertEqual(len(self._jpgs(paths)), 31)
+
+    def test_warm_cache_run_does_not_rewrite_thumbnails(self):
+        paths = make_many(40)
+        self._start(paths, precache=True)
+        self.assertTrue(wait_until(lambda: len(self._jpgs(paths)) == 40, timeout=15))
+        wait_until(lambda: False, timeout=0.5)  # colors.json flush
+        self.loader.requestInterruption()
+        self.loader.wait(3000)
+        before = {f.name: f.stat().st_mtime_ns for f in self._jpgs(paths)}
+        self._start(paths, precache=True)
+        self.assertTrue(wait_until(lambda: len(self.got) >= 31))
+        wait_until(lambda: False, timeout=0.5)
+        after = {f.name: f.stat().st_mtime_ns for f in self._jpgs(paths)}
+        self.assertEqual(before, after)
