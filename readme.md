@@ -28,9 +28,9 @@ python /path/to/WallSwitch/ws.py
 ```
 
 Once the UI is open, you can navigate it entirely using your keyboard:
-- **Arrow Keys / Tab (Nav)**: Navigate through the available wallpapers in the active layout.
+- **Arrow Keys / Tab / Shift+Tab (Nav)**: Navigate through the available wallpapers in the active layout.
 - **Enter (Apply)**: Apply the selected wallpaper and close the selector.
-- **F1 (Reload)**: Reload the wallpaper directory and regenerate the thumbnail cache.
+- **F1 (Reload)**: Rescan the wallpaper directory, keep your selection and generate thumbnails only for new or modified files.
 - **Escape (Close)**: Close the application without making changes.
 
 ## Configuration
@@ -54,10 +54,10 @@ cache_thumb_h = 225
 [system]
 # Directory containing your wallpapers
 # If left empty, it will read from Noctalia's config or default to ~/Imágenes/Wallpapers
-wallpaper_dir_override = "/home/lean/Imágenes/Wallpapers"
+wallpaper_dir_override = ""
 
-# Command executed when a wallpaper is applied. {{path}} is the absolute path of the chosen image.
-apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{{path}}", "all"]
+# Command executed when a wallpaper is applied. {path} is the absolute path of the chosen image.
+apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{path}", "all"]
 ```
 
 ## Custom Layouts
@@ -101,9 +101,12 @@ class MyLayout(BaseLayout):
         self.update() # Trigger repaint
 
     # 2. Input Handling (Required):
-    # Respond to keyboard inputs to move selection
+    # Respond to keyboard inputs to move selection.
+    # `self.tab_delta(event)` returns +1 for Tab, -1 for Shift+Tab and 0 otherwise.
     def handle_key(self, event) -> bool:
-        if event.key() == Qt.Key.Key_Right:
+        if (d := self.tab_delta(event)):
+            self.target_idx += d
+        elif event.key() == Qt.Key.Key_Right:
             self.target_idx += 1
         elif event.key() == Qt.Key.Key_Left:
             self.target_idx -= 1
@@ -169,7 +172,14 @@ class MyModule(BaseModule):
     def on_index_changed(self, idx: int):
         pass
         
-    # Optional: Update every second with system stats
+    # Optional: Update every second with system stats.
+    # `ram_mb` is just the number (e.g. "82.6"), without the unit.
     def on_stats_updated(self, ram_mb: str, cache_count: int):
         pass
+
+    # Optional: Called once when the switcher closes. The default implementation
+    # already stops any QProcess that is a child of the module (e.g. a spawned
+    # `cava`); override it only if you need extra cleanup.
+    def on_close(self):
+        super().on_close()
 ```
