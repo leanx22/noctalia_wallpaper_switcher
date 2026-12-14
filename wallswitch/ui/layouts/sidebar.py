@@ -34,7 +34,9 @@ class SidebarLayout(BaseLayout):
         k = event.key()
         mods = event.modifiers()
         
-        if k == Qt.Key.Key_Down:
+        if (d := self.tab_delta(event)):
+            self.target_idx += d
+        elif k == Qt.Key.Key_Down:
             self.target_idx += 1
         elif k == Qt.Key.Key_Up:
             self.target_idx -= 1

@@ -3,9 +3,11 @@ import os
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFont, QIcon
 from wallswitch.config import config
+from wallswitch.core.memory import tune_malloc
 from wallswitch.ui.window import WallpaperSwitcher
 
 def main():
+    tune_malloc()  # before any thread starts
     if os.environ.get("WAYLAND_DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
 

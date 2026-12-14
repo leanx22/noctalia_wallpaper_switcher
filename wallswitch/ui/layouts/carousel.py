@@ -53,11 +53,8 @@ class CarouselLayout(BaseLayout):
         k = event.key()
         mods = event.modifiers()
         
-        if k == Qt.Key.Key_Tab:
-            if mods & Qt.KeyboardModifier.ShiftModifier:
-                self.target_idx -= 1
-            else:
-                self.target_idx += 1
+        if (d := self.tab_delta(event)):
+            self.target_idx += d
         elif k == Qt.Key.Key_Right:
             self.target_idx += 1
         elif k == Qt.Key.Key_Left:

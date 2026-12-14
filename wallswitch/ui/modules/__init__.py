@@ -1,3 +1,4 @@
+import functools
 import importlib.util
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from .controls import ControlsModule
 from .stats import StatsModule
 from .index import IndexModule
 
+@functools.cache
 def load_custom_modules():
     custom_modules = {}
     custom_dir = Path.home() / ".config" / "wallpaper-switcher" / "modules"
@@ -36,8 +38,7 @@ def get_module(name: str, ctx: dict) -> BaseModule | None:
         "stats": StatsModule,
         "index": IndexModule
     }
-    modules.update(load_custom_modules())
-    cls = modules.get(name.lower())
+    cls = {**modules, **load_custom_modules()}.get(name.lower())
     if cls:
         return cls(ctx)
     return None

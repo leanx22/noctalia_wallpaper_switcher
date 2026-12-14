@@ -1,3 +1,4 @@
+import functools
 import importlib.util
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from .grid import GridLayout
 from .coverflow import CoverFlowLayout
 from .sidebar import SidebarLayout
 
+@functools.cache
 def load_custom_layouts():
     custom_layouts = {}
     custom_dir = Path.home() / ".config" / "wallpaper-switcher" / "layouts"
@@ -36,6 +38,5 @@ def get_layout(name: str, items: list) -> BaseLayout:
         "coverflow": CoverFlowLayout,
         "sidebar": SidebarLayout
     }
-    layouts.update(load_custom_layouts())
-    cls = layouts.get(name.lower(), CarouselLayout)
+    cls = {**layouts, **load_custom_layouts()}.get(name.lower(), CarouselLayout)
     return cls(items)
