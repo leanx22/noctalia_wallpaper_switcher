@@ -1,6 +1,6 @@
+import functools
 import json
 import sys
-import shutil
 from pathlib import Path
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QApplication
 from PyQt6.QtCore import Qt, QTimer, QRectF
@@ -19,7 +19,7 @@ def get_ram_usage() -> str:
         pass
     return "--"
 from wallswitch.core.state import AppState
-from wallswitch.core.loader import ThumbnailLoader
+from wallswitch.core.loader import ThumbnailLoader, prune_cache, thumb_key
 from wallswitch.core.wallpaper import apply_wallpaper, get_wallpapers, resolve_wallpaper_dir, get_current_wallpaper
 from wallswitch.ui.layouts import get_layout
 from wallswitch.ui.modules import get_module
@@ -69,7 +69,8 @@ class WallpaperSwitcher(QWidget):
         colors = get_noctalia_colors()
         accent_color = QColor(colors["mPrimary"])
         
-        items = [{"path": p, "name": Path(p).stem, "pixmap": None, "color": accent_color} for p in self.state.wallpapers]
+        self._accent_color = accent_color
+        items = [self._make_item(p) for p in self.state.wallpapers]
 
         font_families = config.get("appearance", "font_family").split(", ")
         primary_font = font_families[0] if font_families else "monospace"
@@ -148,6 +149,20 @@ class WallpaperSwitcher(QWidget):
             
         self.setFixedSize(win_w, self.root.sizeHint().height())
 
+    def _make_item(self, path: str) -> dict:
+        return {"path": path, "name": Path(path).stem, "pixmap": None, "color": QColor(self._accent_color)}
+
+    def _thumb_size(self) -> tuple[int, int]:
+        return (config.get("appearance", "cache_thumb_w") or 400,
+                config.get("appearance", "cache_thumb_h") or 225)
+
+    def _stop_loader(self):
+        if self._loader and self._loader.isRunning():
+            self._loader.requestInterruption()
+            self._loader.quit()
+            self._loader.wait()
+        self._loader = None
+
     def _center(self):
         s = QGuiApplication.primaryScreen()
         if s:
@@ -178,10 +193,12 @@ class WallpaperSwitcher(QWidget):
 
     def _start_loader(self):
         if not self.state.wallpapers: return
-        self._loader = ThumbnailLoader(self.state.wallpapers)
-        self._loader.loaded.connect(self._on_loaded)
-        self._loader.start()
-        self._loader.set_center_index(self.state.current_index)
+        loader = ThumbnailLoader(list(self.state.wallpapers))
+        # Bind the loader so late signals from a replaced loader can be ignored.
+        loader.loaded.connect(functools.partial(self._on_loaded, loader))
+        self._loader = loader
+        loader.start()
+        loader.set_center_index(self.state.current_index)
 
     def _update_stats(self):
         ram = get_ram_usage()
@@ -189,35 +206,58 @@ class WallpaperSwitcher(QWidget):
         for mod in getattr(self, "modules", []):
             mod.on_stats_updated(ram, loaded)
 
-    def _on_loaded(self, idx: int, image, color: QColor):
+    def _on_loaded(self, loader, idx: int, image, color: QColor):
+        if loader is not self._loader:
+            return
         pix = QPixmap.fromImage(image)
         if 0 <= idx < len(self.carousel.items):
             h, s, l, a = color.getHsl()
             color.setHsl(h, min(255, int(s * 1.5)), min(255, max(130, int(l * 1.1))), 255)
             self.carousel.items[idx]["pixmap"] = pix
+            self.carousel.items[idx]["key"] = thumb_key(self.carousel.items[idx]["path"], *self._thumb_size())
             self.carousel.items[idx]["color"] = color
             self.carousel.update()
 
     def reload_cache(self):
-        if self._loader and self._loader.isRunning():
-            self._loader.requestInterruption()
-            self._loader.quit()
-            self._loader.wait()
+        """Rescan the wallpaper directory, keep the selection and refresh the cache incrementally."""
+        old_list = self.state.wallpapers
+        selected = old_list[self.carousel.get_real_idx()] if old_list else None
+        old_idx = self.carousel.get_real_idx()
 
-        if config.cache_dir.exists():
-            shutil.rmtree(config.cache_dir, ignore_errors=True)
-
-        for item in self.carousel.items:
-            item["pixmap"] = None
-            item["color"] = QColor(*config.get("appearance", "card_border_color"))
-
-        self.carousel.update()
+        self._stop_loader()
         self._load_list()
+
+        w, h = self._thumb_size()
+        old_items = {it["path"]: it for it in self.carousel.items}
+        new_items = []
+        for p in self.state.wallpapers:
+            it = old_items.get(p)
+            if it is None:
+                it = self._make_item(p)
+            elif it.get("key") != thumb_key(p, w, h):
+                it["pixmap"] = None
+                it["key"] = None
+                it["color"] = QColor(self._accent_color)
+            new_items.append(it)
+        # In-place: the layout shares this list object.
+        self.carousel.items[:] = new_items
+
+        n = len(self.state.wallpapers)
+        if selected in self.state.wallpapers:
+            new_idx = self.state.wallpapers.index(selected)
+        else:
+            new_idx = min(old_idx, n - 1) if n else 0
+        self.state.current_index = new_idx
+        self.carousel.set_initial_index(new_idx)
+        self.carousel.update()
+
+        prune_cache(self.state.wallpapers, w, h)
         self._start_loader()
+        self._update_counter(new_idx)
 
     def apply_current_wallpaper(self):
         if not self.state.wallpapers: return
-        real_idx = self.carousel.target_idx % self.state.total_wallpapers
+        real_idx = self.carousel.get_real_idx()
         path = self.state.wallpapers[real_idx]
         apply_wallpaper(path)
         self.close()
