@@ -85,7 +85,7 @@ size_card_label = 9
 
 [system]
 # Directory to scan for wallpapers. If empty, tries to find noctalia settings or defaults to ~/Imágenes/wallpapers
-wallpaper_dir_override = "/home/lean/Imágenes/Wallpapers"
+wallpaper_dir_override = ""
 # Command to execute when a wallpaper is selected. Use {{path}} as placeholder.
 apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{{path}}", "all"]
 """
