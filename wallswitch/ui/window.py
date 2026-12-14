@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QApplication
 from PyQt6.QtCore import Qt, QTimer, QRectF
-from PyQt6.QtGui import QPainter, QPainterPath, QColor, QRadialGradient, QBrush, QPen, QGuiApplication, QKeyEvent
+from PyQt6.QtGui import QPainter, QPainterPath, QColor, QRadialGradient, QBrush, QPen, QGuiApplication, QKeyEvent, QPixmap
 
 from wallswitch.config import config, get_noctalia_colors
 
@@ -189,7 +189,8 @@ class WallpaperSwitcher(QWidget):
         for mod in getattr(self, "modules", []):
             mod.on_stats_updated(ram, loaded)
 
-    def _on_loaded(self, idx: int, pix, color: QColor):
+    def _on_loaded(self, idx: int, image, color: QColor):
+        pix = QPixmap.fromImage(image)
         if 0 <= idx < len(self.carousel.items):
             h, s, l, a = color.getHsl()
             color.setHsl(h, min(255, int(s * 1.5)), min(255, max(130, int(l * 1.1))), 255)

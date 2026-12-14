@@ -2,11 +2,11 @@ import hashlib
 import json
 import queue
 from PyQt6.QtCore import QThread, pyqtSignal, QSize, Qt
-from PyQt6.QtGui import QPixmap, QColor, QImageReader
+from PyQt6.QtGui import QImage, QColor, QImageReader
 from wallswitch.config import config
 
 class ThumbnailLoader(QThread):
-    loaded = pyqtSignal(int, QPixmap, QColor)
+    loaded = pyqtSignal(int, QImage, QColor)
 
     def __init__(self, paths: list[str]):
         super().__init__()
@@ -74,10 +74,11 @@ class ThumbnailLoader(QThread):
                 try:
                     if thumb_path.exists() and path_str in self.colors_cache:
                         cached_img = QImageReader(str(thumb_path)).read()
-                        color_hex = self.colors_cache[path_str]
-                        self.loaded.emit(idx, QPixmap.fromImage(cached_img), QColor(color_hex))
-                        self.loaded_indices.add(idx)
-                        continue
+                        if not cached_img.isNull():
+                            color_hex = self.colors_cache[path_str]
+                            self.loaded.emit(idx, cached_img, QColor(color_hex))
+                            self.loaded_indices.add(idx)
+                            continue
 
                     reader = QImageReader(path_str)
                     orig_size = reader.size()
@@ -99,7 +100,7 @@ class ThumbnailLoader(QThread):
                     self.colors_cache[path_str] = avg_color.name()
                     cache_updated = True
 
-                    self.loaded.emit(idx, QPixmap.fromImage(img), avg_color)
+                    self.loaded.emit(idx, img, avg_color)
                     self.loaded_indices.add(idx)
                 except Exception as e:
                     print(f"[Loader Error on {path_str}]: {e}")
