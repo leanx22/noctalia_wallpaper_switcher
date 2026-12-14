@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import queue
+from pathlib import Path
 from PyQt6.QtCore import QThread, pyqtSignal, QSize, Qt
 from PyQt6.QtGui import QImage, QColor, QImageReader
 from wallswitch.config import config
@@ -28,6 +29,12 @@ def prune_cache(paths: list[str], w: int, h: int) -> int:
                     removed += 1
                 except OSError:
                     pass
+    if config.thumbs_dir.exists():
+        for f in config.thumbs_dir.glob("*.jpg.tmp"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
     if config.colors_file.exists():
         try:
             with open(config.colors_file, "r") as f:
@@ -39,6 +46,41 @@ def prune_cache(paths: list[str], w: int, h: int) -> int:
         except Exception:
             pass
     return removed
+
+
+def render_thumb(path: str, thumb_path: Path, w: int, h: int):
+    """Decode `path` scaled to cover w×h, center-crop, save atomically to `thumb_path`.
+    Returns (QImage, QColor) or None if the image can't be decoded."""
+    reader = QImageReader(path)
+    size = reader.size()
+    if size.isValid():
+        size.scale(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+        reader.setScaledSize(size)
+    img = reader.read()
+    if img.isNull():
+        return None
+    color = img.scaled(1, 1).pixelColor(0, 0)
+    ox, oy = max(0, (img.width() - w) // 2), max(0, (img.height() - h) // 2)
+    if ox or oy or img.width() != w or img.height() != h:
+        img = img.copy(ox, oy, w, h)
+    tmp = thumb_path.with_name(thumb_path.name + ".tmp")
+    if img.save(str(tmp), "JPG", 85):
+        os.replace(tmp, thumb_path)  # never leave a half-written .jpg
+    return img, color
+
+
+def load_job(path: str, key: str, cached_color: str | None, w: int, h: int):
+    """Worker entry point (safe to run in any thread).
+    Returns (QImage | None, QColor | None, is_new: bool)."""
+    thumb_path = config.thumbs_dir / f"{key}.jpg"
+    if cached_color and thumb_path.exists():
+        img = QImageReader(str(thumb_path)).read()
+        if not img.isNull():
+            return img, QColor(cached_color), False
+    res = render_thumb(path, thumb_path, w, h)
+    if res is None:
+        return None, None, False
+    return res[0], res[1], True
 
 
 class ThumbnailLoader(QThread):
@@ -107,38 +149,14 @@ class ThumbnailLoader(QThread):
                 key = thumb_key(path_str, thumb_w, thumb_h)
                 if key is None:
                     continue
-                thumb_path = config.thumbs_dir / f"{key}.jpg"
-
                 try:
-                    if thumb_path.exists() and key in self.colors_cache:
-                        cached_img = QImageReader(str(thumb_path)).read()
-                        if not cached_img.isNull():
-                            color_hex = self.colors_cache[key]
-                            self.loaded.emit(idx, cached_img, QColor(color_hex))
-                            self.loaded_indices.add(idx)
-                            continue
-
-                    reader = QImageReader(path_str)
-                    orig_size = reader.size()
-                    if orig_size.isValid():
-                        orig_size.scale(thumb_w, thumb_h, Qt.AspectRatioMode.KeepAspectRatioByExpanding)
-                        reader.setScaledSize(orig_size)
-                    
-                    img = reader.read()
-                    if img.isNull(): continue
-                    
-                    avg_color = img.scaled(1, 1).pixelColor(0, 0)
-                    
-                    ox = max(0, (img.width() - thumb_w) // 2)
-                    oy = max(0, (img.height() - thumb_h) // 2)
-                    if ox or oy or img.width() != thumb_w or img.height() != thumb_h:
-                        img = img.copy(ox, oy, thumb_w, thumb_h)
-
-                    img.save(str(thumb_path), "JPG", 85)
-                    self.colors_cache[key] = avg_color.name()
-                    cache_updated = True
-
-                    self.loaded.emit(idx, img, avg_color)
+                    img, color, is_new = load_job(path_str, key, self.colors_cache.get(key), thumb_w, thumb_h)
+                    if img is None:
+                        continue
+                    if is_new:
+                        self.colors_cache[key] = color.name()
+                        cache_updated = True
+                    self.loaded.emit(idx, img, color)
                     self.loaded_indices.add(idx)
                 except Exception as e:
                     print(f"[Loader Error on {path_str}]: {e}")

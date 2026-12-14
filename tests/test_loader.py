@@ -66,3 +66,47 @@ class CacheKeyTests(unittest.TestCase):
         self.assertTrue((config.thumbs_dir / f"{key}.jpg").exists())
         self.assertFalse((config.thumbs_dir / "orphan.jpg").exists())
         self.assertEqual(json.loads(config.colors_file.read_text()), {key: "#112233"})
+
+
+class JobTests(unittest.TestCase):
+    def setUp(self):
+        app()
+        clear_walls()
+        clear_cache()
+        from wallswitch.config import config
+        config.thumbs_dir.mkdir(parents=True, exist_ok=True)
+        self.thumbs = config.thumbs_dir
+
+    def test_render_thumb_covers_and_crops_to_exact_size(self):
+        from wallswitch.core.loader import render_thumb
+        src = make_image(WALL_DIR / "wide.png", size=(800, 200))
+        out = self.thumbs / "wide.jpg"
+        img, color = render_thumb(str(src), out, 400, 225)
+        self.assertEqual((img.width(), img.height()), (400, 225))
+        self.assertTrue(out.exists())
+        self.assertEqual(list(self.thumbs.glob("*.tmp")), [])
+        self.assertIsInstance(color, QColor)
+
+    def test_render_thumb_returns_none_for_garbage(self):
+        from wallswitch.core.loader import render_thumb
+        bad = WALL_DIR / "bad.png"
+        bad.write_bytes(b"not an image")
+        self.assertIsNone(render_thumb(str(bad), self.thumbs / "bad.jpg", 400, 225))
+        self.assertFalse((self.thumbs / "bad.jpg").exists())
+
+    def test_load_job_generates_then_reads_cache(self):
+        from wallswitch.core.loader import load_job, thumb_key
+        src = make_image(WALL_DIR / "a.png")
+        key = thumb_key(str(src), 400, 225)
+        img, color, is_new = load_job(str(src), key, None, 400, 225)
+        self.assertTrue(is_new)
+        img2, color2, is_new2 = load_job(str(src), key, color.name(), 400, 225)
+        self.assertFalse(is_new2)
+        self.assertFalse(img2.isNull())
+        self.assertEqual(color2.name(), color.name())
+
+    def test_prune_cache_removes_orphan_tmp_files(self):
+        from wallswitch.core.loader import prune_cache
+        (self.thumbs / "x.jpg.tmp").write_bytes(b"partial")
+        prune_cache([], 400, 225)
+        self.assertFalse((self.thumbs / "x.jpg.tmp").exists())
