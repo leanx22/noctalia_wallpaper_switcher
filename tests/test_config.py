@@ -16,6 +16,12 @@ class ConfigTests(unittest.TestCase):
         cmd = tomllib.loads(get_default_toml())["system"]["apply_command"]
         self.assertIn("{path}", cmd)
 
+    def test_default_config_has_loader_options(self):
+        from wallswitch.config import get_default_toml
+        system = tomllib.loads(get_default_toml())["system"]
+        self.assertEqual(system["loader_threads"], 4)
+        self.assertIs(system["precache_thumbnails"], True)
+
 
 class StatsTests(unittest.TestCase):
     def test_ram_usage_has_no_unit(self):

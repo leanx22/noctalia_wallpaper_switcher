@@ -88,6 +88,10 @@ size_card_label = 9
 wallpaper_dir_override = ""
 # Command to execute when a wallpaper is selected. Use {{path}} as placeholder.
 apply_command = ["qs", "-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{{path}}", "all"]
+# Threads used to generate thumbnails (only matters when the cache is cold). 1 = sequential.
+loader_threads = 4
+# After the visible thumbnails, keep generating the rest of the folder to disk in the background.
+precache_thumbnails = true
 """
 
 class Config:
