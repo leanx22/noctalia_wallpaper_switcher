@@ -110,3 +110,84 @@ class JobTests(unittest.TestCase):
         (self.thumbs / "x.jpg.tmp").write_bytes(b"partial")
         prune_cache([], 400, 225)
         self.assertFalse((self.thumbs / "x.jpg.tmp").exists())
+
+
+def make_many(n, size=(64, 36)):
+    paths = []
+    for i in range(n):
+        color = f"#{(i * 37) % 256:02x}{(i * 91) % 256:02x}{(i * 17) % 256:02x}"
+        paths.append(str(make_image(WALL_DIR / f"img{i:03d}.png", color, size)))
+    return paths
+
+
+class ParallelLoaderTests(unittest.TestCase):
+    def setUp(self):
+        app()
+        clear_walls()
+        clear_cache()
+        self.loader = None
+
+    def tearDown(self):
+        if self.loader:
+            self.loader.requestInterruption()
+            self.loader.quit()
+            self.loader.wait(3000)
+
+    def _start(self, paths, workers, precache=False, center=0):
+        from wallswitch.core.loader import ThumbnailLoader
+        self.got = []
+        self.loader = ThumbnailLoader(paths, workers=workers, precache=precache)
+        self.loader.loaded.connect(lambda i, img, col: self.got.append(i))
+        self.loader.start()
+        self.loader.set_center_index(center)
+
+    def test_emits_exactly_the_visible_window_once_each(self):
+        paths = make_many(40)
+        self._start(paths, workers=4)
+        expected = set(range(0, 16)) | set(range(25, 40))
+        self.assertTrue(wait_until(lambda: len(self.got) >= len(expected)))
+        wait_until(lambda: False, timeout=0.3)  # let any duplicate show up
+        self.assertEqual(sorted(self.got), sorted(expected))
+        self.assertEqual(len(self.got), len(set(self.got)))
+
+    def test_parallel_matches_sequential(self):
+        paths = make_many(40)
+        results = {}
+        for workers in (1, 4):
+            clear_cache()
+            self._start(paths, workers=workers)
+            self.assertTrue(wait_until(lambda: len(self.got) >= 31))
+            wait_until(lambda: False, timeout=0.2)
+            results[workers] = set(self.got)
+            self.loader.requestInterruption()
+            self.loader.wait(3000)
+        self.assertEqual(results[1], results[4])
+
+    def test_reprioritizes_when_center_moves(self):
+        paths = make_many(60)
+        self._start(paths, workers=2)
+        self.assertTrue(wait_until(lambda: len(self.got) >= 1))
+        self.loader.set_center_index(30)
+        self.assertTrue(wait_until(lambda: 30 in self.got))
+        mark = len(self.got)
+        self.assertTrue(wait_until(lambda: len(self.got) >= mark + 5))
+        window = {i % 60 for i in range(30 - 15, 30 + 16)}
+        # Anything emitted after the center moved belongs to the new window (or was already decoding).
+        late = self.got[self.got.index(30):]
+        self.assertTrue(all(i in window for i in late), late)
+
+    def test_stops_quickly_even_with_cold_cache(self):
+        paths = make_many(12, size=(3000, 2000))
+        self._start(paths, workers=4)
+        wait_until(lambda: False, timeout=0.05)
+        self.loader.requestInterruption()
+        self.loader.quit()
+        self.assertTrue(self.loader.wait(1500))
+
+    def test_corrupt_image_is_skipped_without_blocking_others(self):
+        paths = make_many(5)
+        (WALL_DIR / "img002.png").write_bytes(b"not an image")
+        self._start(paths, workers=3)
+        self.assertTrue(wait_until(lambda: len(self.got) >= 4))
+        wait_until(lambda: False, timeout=0.3)
+        self.assertEqual(sorted(self.got), [0, 1, 3, 4])

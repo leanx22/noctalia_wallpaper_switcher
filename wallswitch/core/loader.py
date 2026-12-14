@@ -2,8 +2,9 @@ import hashlib
 import json
 import os
 import queue
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
-from PyQt6.QtCore import QThread, pyqtSignal, QSize, Qt
+from PyQt6.QtCore import QThread, pyqtSignal, Qt
 from PyQt6.QtGui import QImage, QColor, QImageReader
 from wallswitch.config import config
 
@@ -83,23 +84,57 @@ def load_job(path: str, key: str, cached_color: str | None, w: int, h: int):
     return res[0], res[1], True
 
 
+VISIBLE_RADIUS = 15  # thumbnails kept in RAM: selected index +- 15
+
+
 class ThumbnailLoader(QThread):
+    """Coordinator thread: keeps the thumbnails closest to the selection loading first and feeds a
+    bounded pool of decoder threads. Only this thread touches `colors_cache`, `loaded_indices`
+    bookkeeping and emits `loaded`; the pool workers just run `load_job`."""
+
     loaded = pyqtSignal(int, QImage, QColor)
 
-    def __init__(self, paths: list[str]):
+    def __init__(self, paths: list[str], workers: int | None = None, precache: bool | None = None):
         super().__init__()
         self.paths = paths
         self.queue = queue.Queue()
-        self.loaded_indices = set()
-        self.colors_cache = {}
+        self.loaded_indices = set()     # read/discarded by the UI thread (eviction, stats)
+        self.colors_cache = {}          # only touched by the coordinator thread
+        cfg_workers = workers if workers is not None else config.get("system", "loader_threads", 4)
+        self.workers = max(1, min(int(cfg_workers or 1), os.cpu_count() or 1))
+        self.precache = precache if precache is not None else bool(config.get("system", "precache_thumbnails", True))
+        self._visible: set[int] = set()
+        self._on_disk: set[int] = set()
 
     def set_center_index(self, index: int):
         self.queue.put(index)
 
-    def run(self):
-        if not self.paths: return
+    def _next_center(self, block: bool):
+        """Latest queued center (drains the queue) or None. Blocks up to 0.1 s if `block`."""
+        try:
+            center = self.queue.get(timeout=0.1) if block else self.queue.get_nowait()
+        except queue.Empty:
+            return None
+        while True:
+            try:
+                center = self.queue.get_nowait()
+            except queue.Empty:
+                return center
 
-        config.thumbs_dir.mkdir(parents=True, exist_ok=True)
+    def _order(self, center: int) -> list[int]:
+        """Indices by circular distance to center: the visible window only."""
+        n = len(self.paths)
+        center %= n
+        out, seen = [], set()
+        for d in range(min(VISIBLE_RADIUS, n // 2) + 1):
+            for i in ((center + d) % n, (center - d) % n):
+                if i not in seen:
+                    seen.add(i)
+                    out.append(i)
+        self._visible = set(out)
+        return out
+
+    def _load_colors(self):
         if config.colors_file.exists():
             try:
                 with open(config.colors_file, "r") as f:
@@ -107,63 +142,76 @@ class ThumbnailLoader(QThread):
             except Exception:
                 pass
 
-        thumb_w = config.get("appearance", "cache_thumb_w") or 400
-        thumb_h = config.get("appearance", "cache_thumb_h") or 225
+    def _save_colors(self):
+        try:
+            with open(config.colors_file, "w") as f:
+                json.dump(self.colors_cache, f)
+        except Exception:
+            pass
 
-        while not self.isInterruptionRequested():
-            try:
-                center_idx = self.queue.get(timeout=0.1)
-                while not self.queue.empty():
-                    center_idx = self.queue.get_nowait()
-            except queue.Empty:
-                continue
+    def run(self):
+        if not self.paths:
+            return
 
-            n = len(self.paths)
-            
-            load_order = [center_idx]
-            left = center_idx - 1
-            right = center_idx + 1
-            
-            for _ in range(15):
-                l_idx = left % n
-                r_idx = right % n
-                if l_idx not in load_order:
-                    load_order.append(l_idx)
-                if r_idx not in load_order:
-                    load_order.append(r_idx)
-                left -= 1
-                right += 1
+        config.thumbs_dir.mkdir(parents=True, exist_ok=True)
+        self._load_colors()
+        w = config.get("appearance", "cache_thumb_w") or 400
+        h = config.get("appearance", "cache_thumb_h") or 225
 
-            cache_updated = False
-            
-            for idx in load_order:
-                if self.isInterruptionRequested(): break
-                
-                if not self.queue.empty():
-                    break
-                    
-                if idx in self.loaded_indices:
+        pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="thumb")
+        in_flight: dict = {}            # future -> (idx, key)
+        busy: set[int] = set()          # indices currently in flight
+        order: list[int] = []
+        pos = 0
+        dirty = False
+        try:
+            while not self.isInterruptionRequested():
+                center = self._next_center(block=not in_flight and pos >= len(order))
+                if center is not None:
+                    order, pos = self._order(center), 0
+
+                # Keep at most `workers` jobs in flight so a new center re-prioritizes quickly.
+                while len(in_flight) < self.workers and pos < len(order):
+                    idx = order[pos]
+                    pos += 1
+                    if idx in busy or idx in self.loaded_indices:
+                        continue
+                    path = str(self.paths[idx])
+                    key = thumb_key(path, w, h)
+                    if key is None:
+                        continue
+                    fut = pool.submit(load_job, path, key, self.colors_cache.get(key), w, h)
+                    in_flight[fut] = (idx, key)
+                    busy.add(idx)
+
+                if not in_flight:
+                    if dirty:
+                        self._save_colors()
+                        dirty = False
                     continue
 
-                path_str = str(self.paths[idx])
-                key = thumb_key(path_str, thumb_w, thumb_h)
-                if key is None:
-                    continue
-                try:
-                    img, color, is_new = load_job(path_str, key, self.colors_cache.get(key), thumb_w, thumb_h)
+                done, _ = wait(list(in_flight), timeout=0.1, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    idx, key = in_flight.pop(fut)
+                    busy.discard(idx)
+                    try:
+                        img, color, is_new = fut.result()
+                    except Exception as e:
+                        print(f"[Loader Error on {self.paths[idx]}]: {e}")
+                        continue
                     if img is None:
                         continue
+                    self._on_disk.add(idx)
                     if is_new:
                         self.colors_cache[key] = color.name()
-                        cache_updated = True
-                    self.loaded.emit(idx, img, color)
-                    self.loaded_indices.add(idx)
-                except Exception as e:
-                    print(f"[Loader Error on {path_str}]: {e}")
-
-            if cache_updated and not self.isInterruptionRequested():
-                try:
-                    with open(config.colors_file, "w") as f:
-                        json.dump(self.colors_cache, f)
-                except Exception:
-                    pass
+                        dirty = True
+                    # Decide at completion time: the center may have moved while it was decoding.
+                    if (idx in self._visible and idx not in self.loaded_indices
+                            and not self.isInterruptionRequested()):
+                        self.loaded.emit(idx, img, color)
+                        self.loaded_indices.add(idx)
+        finally:
+            # Don't block: running decodes finish on their own; queued ones are cancelled.
+            pool.shutdown(wait=False, cancel_futures=True)
+            if dirty:
+                self._save_colors()
